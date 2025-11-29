@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Artefact Numérique Déroulable</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+    <style>
+        /* FOND NOIR PUR pour le vide autour du canvas */
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #000000; /* CONFIRMÉ: Noir Pur */
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+
+        #canvas-container {
+            width: 100%;
+            height: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        canvas {
+            display: block;
+            image-rendering: pixelated; 
+            box-shadow: 0 0 50px rgba(0, 0, 0, 0.9);
+            background-color: transparent; 
+        }
+        
+        /* Glassmorphism Menu Style: Totalement Transparent, seulement Flou */
+        #controls {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            max-height: 90vh; 
+            background: rgba(0, 0, 0, 0.0); 
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
+            padding: 1rem 0.5rem 1rem 0.5rem; 
+            transform: translateY(100%); 
+            transition: transform 0.4s cubic-bezier(0.4, 0.0, 0.2, 1);
+            pointer-events: auto;
+            box-sizing: border-box;
+            box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.7);
+            z-index: 10;
+        }
+
+        #controls.visible {
+            transform: translateY(0);
+        }
+
+        /* Conteneur pour le défilement (Scrollable) */
+        #controls-content-wrapper {
+            max-height: calc(90vh - 40px); /* Hauteur max pour le scroll */
+            overflow-y: auto;
+            padding-top: 0.5rem; 
+        }
+        
+        /* STYLES DE LA BARRE DE DÉFILEMENT (RENDU PLUS VISIBLE) */
+        #controls-content-wrapper::-webkit-scrollbar {
+            width: 10px; /* Plus large */
+            background-color: rgba(0, 0, 0, 0.2); 
+        }
+        #controls-content-wrapper::-webkit-scrollbar-thumb {
+            background-color: rgba(255, 255, 255, 0.5) !important; /* Plus opaque */
+            border-radius: 5px;
+        }
+        #controls-content-wrapper::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+
+        .close-btn {
+            position: absolute;
+            top: 10px;
+            right: 15px;
+            background: rgba(255, 255, 255, 0.1); 
+            border-radius: 50%;
+            color: white;
+            border: none;
+            font-size: 1.2rem;
+            line-height: 1;
+            padding: 5px 10px;
+            cursor: pointer;
+            opacity: 0.8;
+            transition: opacity 0.2s, background-color 0.2s;
+            z-index: 11;
+        }
+        .close-btn:hover {
+            opacity: 1;
+            background-color: rgba(255, 255, 255, 0.2);
+        }
+
+        /* Styles pour les inputs et boutons */
+        .input-bg {
+            background-color: rgba(30, 41, 59, 0.8); /* Fond subtil pour les sections */
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        .btn-base {
+            padding: 10px 15px;
+            font-size: 13px;
+            font-weight: bold;
+            border-radius: 6px;
+            transition: all 0.2s;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+        }
+    </style>
+</head>
+<body class="bg-gray-900">
+
+    <div id="canvas-container">
+        <canvas id="mainCanvas"></canvas>
+    </div>
+    
+    <div id="controls" class="text-white">
+        <button class="close-btn" onclick="toggleControls()">X</button>
+        <h2 class="text-xl font-bold mb-3 text-center text-yellow-300">Contrôles d'Artefact</h2>
+
+
+        <div id="controls-content-wrapper">
+            <div class="max-w-5xl mx-auto flex flex-col md:flex-row gap-6">
+
+                <!-- Colonne 1: Paramètres Visuels & Ratio -->
+                <div class="flex flex-col gap-4 p-4 input-bg rounded-lg flex-1">
+                    <h3 class="text-xs font-bold uppercase text-yellow-400 border-b border-gray-600 pb-2">Apparence & Format</h3>
+                    
+                    <!-- Aspect Ratio Selector -->
+                    <div class="input-group flex flex-col md:flex-row items-start md:items-center justify-between gap-2">
+                        <label for="aspectRatio" class="text-sm">Format</label>
+                        <select id="aspectRatio" class="bg-gray-700 p-2 rounded text-sm w-full md:w-1/2">
+                            <option value="1:1">Carré (1:1)</option>
+                            <option value="3:4">Portrait (3:4)</option>
+                            <option value="4:3">Tablette (4:3)</option>
+                            <option value="16:9">Paysage (16:9)</option>
+                            <option value="full">Plein Écran</option>
+                        </select>
+                    </div>
+
+                    <!-- Grain Size Slider -->
+                    <div class="input-group flex items-center justify-between">
+                        <label for="grainSize" class="text-sm">Taille Grain (<span id="grainSizeValue">2</span>px)</label>
+                        <input type="range" id="grainSize" min="1" max="8" value="2" step="1" class="w-1/2" />
+                    </div>
+
+                    <!-- Color Dark -->
+                    <div class="input-group flex items-center justify-between">
+                        <label for="darkColor" class="text-sm">Pixel Sombre</label>
+                        <div class="flex items-center gap-2">
+                            <input type="color" id="darkColor" value="#000000" class="w-8 h-8 rounded-full border-2 border-white cursor-pointer" />
+                            <span id="darkColorHex" class="text-xs">#000000</span>
+                        </div>
+                    </div>
+
+                    <!-- Color Light -->
+                    <div class="input-group flex items-center justify-between">
+                        <label for="lightColor" class="text-sm">Pixel Clair</label>
+                        <div class="flex items-center gap-2">
+                            <input type="color" id="lightColor" value="#FFFFFF" class="w-8 h-8 rounded-full border-2 border-white cursor-pointer" />
+                            <span id="lightColorHex" class="text-xs">#FFFFFF</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Colonne 2: Paramètres QR et Actions -->
+                <div class="flex flex-col gap-4 p-4 input-bg rounded-lg flex-1">
+                    <h3 class="text-xs font-bold uppercase text-yellow-400 border-b border-gray-600 pb-2">Contrôles QR Code & Actions</h3>
+                    
+                    <!-- URL Input -->
+                    <div class="input-group flex flex-col gap-2">
+                        <label for="qrUrl" class="text-sm">URL du QR Code</label>
+                        <input type="url" id="qrUrl" value="https://www.youtube.com/watch?v=dQw4w9WgXcQ" 
+                               placeholder="Entrez une URL valide..." 
+                               class="bg-gray-700 text-white p-2 rounded text-sm focus:ring-yellow-500 focus:border-yellow-500" />
+                    </div>
+
+                    <!-- Actions Buttons -->
+                    <div class="grid grid-cols-2 gap-3 mt-3">
+                        <button id="revealBtn" onclick="toggleReveal()" class="btn-base bg-red-600 hover:bg-red-700">
+                            RÉVÉLER
+                        </button>
+                        <!-- NOUVEAU BRUIT: Régénère la texture de bruit SANS bouger le QR code -->
+                        <button onclick="regenerateWorld()" class="btn-base bg-gray-600 hover:bg-gray-700">
+                            NOUVEAU BRUIT
+                        </button>
+                        <button onclick="moveQR()" class="btn-base bg-gray-600 hover:bg-gray-700">
+                            BOUGER QR
+                        </button>
+                        <button onclick="downloadSnapshot()" class="btn-base bg-blue-600 hover:bg-blue-700">
+                            TÉLÉCHARGER
+                        </button>
+                    </div>
+                </div>
+            </div>
+            <!-- Ajout d'espace supplémentaire pour garantir le défilement sur les petits écrans mobiles -->
+            <div class="h-24 md:h-5"></div> 
+        </div>
+    </div>
+    <div id="hint"></div>
+
+    <script>
+        /**
+         * CONFIGURATION
+         */
+        const CONFIG = {
+            grainSize: 2,          // Default pixel size
+            qrVersion: 3,          // QR Code version (29x29 modules)
+            noisePatchSize: 512,   // Size of the pre-generated noise texture
+            clickThreshold: 0.85,  // Area threshold (bottom 15%) to OPEN the menu
+            dampingFactor: 0.5     // Drag movement damping
+        };
+
+        const canvas = document.getElementById('mainCanvas');
+        const ctx = canvas.getContext('2d', { alpha: false });
+        const controls = document.getElementById('controls');
+        const canvasContainer = document.getElementById('canvas-container');
+        
+        // DOM Elements
+        const revealBtn = document.getElementById('revealBtn');
+        const qrUrlInput = document.getElementById('qrUrl');
+        const grainSizeSlider = document.getElementById('grainSize');
+        const grainSizeValueSpan = document.getElementById('grainSizeValue');
+        const darkColorInput = document.getElementById('darkColor');
+        const lightColorInput = document.getElementById('lightColor');
+        const darkColorHex = document.getElementById('darkColorHex');
+        const lightColorHex = document.getElementById('lightColorHex');
+        const aspectRatioSelect = document.getElementById('aspectRatio');
+
+        // Global State
+        let state = {
+            width: 0,
+            height: 0,
+            offsetX: 0,
+            offsetY: 0,
+            qrX: 0,
+            qrY: 0,
+            isDragging: false,
+            hasMoved: false,
+            lastMouse: { x: 0, y: 0 },
+            isRevealed: false,
+            darkColor: '#000000', // Default dark color
+            lightColor: '#FFFFFF', // Default light color
+            noiseCanvas: null,
+            currentRatio: '1:1' 
+        };
+
+        let qrModules = [];
+        let qrSizePx = 0;
+
+        // --- 1. INITIALIZATION ---
+
+        function init() {
+            window.addEventListener('resize', resize);
+            setupInteraction();
+            setupControls();
+
+            generateQRCode(qrUrlInput.value);
+            generateNoiseTexture();
+            
+            resize();
+            
+            requestAnimationFrame(loop);
+        }
+
+        // --- 2. QR CODE AND NOISE LOGIC ---
+
+        function generateQRCode(url) {
+            try {
+                const qr = qrcode(CONFIG.qrVersion, 'L');
+                qr.addData(url);
+                qr.make();
+                const count = qr.getModuleCount();
+                
+                qrModules = [];
+                for (let r = 0; r < count; r++) {
+                    let row = [];
+                    for (let c = 0; c < count; c++) {
+                        row.push(qr.isDark(r, c));
+                    }
+                    qrModules.push(row);
+                }
+                
+                qrSizePx = qrModules.length * CONFIG.grainSize;
+                moveQR(); 
+                
+            } catch (error) {
+                console.error("URL too long or invalid. Keeping current QR code data.", error);
+            }
+        }
+
+        function generateNoiseTexture() {
+            state.noiseCanvas = document.createElement('canvas');
+            state.noiseCanvas.width = CONFIG.noisePatchSize;
+            state.noiseCanvas.height = CONFIG.noisePatchSize;
+            const nCtx = state.noiseCanvas.getContext('2d');
+            
+            const imgData = nCtx.createImageData(CONFIG.noisePatchSize, CONFIG.noisePatchSize);
+            const data = imgData.data;
+            
+            const darkRGB = hexToRgb(state.darkColor);
+            const lightRGB = hexToRgb(state.lightColor);
+
+            for (let i = 0; i < data.length; i += 4) {
+                const isLight = Math.random() > 0.5;
+                const color = isLight ? lightRGB : darkRGB;
+                
+                data[i] = color.r;
+                data[i+1] = color.g;
+                data[i+2] = color.b;
+                data[i+3] = 255; // Alpha
+            }
+            nCtx.putImageData(imgData, 0, 0);
+        }
+
+        function hexToRgb(hex) {
+            const bigint = parseInt(hex.slice(1), 16);
+            return { r: (bigint >> 16) & 255, g: (bigint >> 8) & 255, b: bigint & 255 };
+        }
+
+        // New behavior: Regenerates noise texture, but DOES NOT move QR code.
+        window.regenerateWorld = function() {
+            generateNoiseTexture();
+        }
+
+        // Only moves the QR code position randomly
+        window.moveQR = function() {
+            const maxX = state.width - qrSizePx;
+            const maxY = state.height - qrSizePx;
+            
+            state.qrX = Math.floor((Math.random() * maxX) / CONFIG.grainSize) * CONFIG.grainSize;
+            state.qrY = Math.floor((Math.random() * maxY) / CONFIG.grainSize) * CONFIG.grainSize;
+            
+            if (state.qrX < 0) state.qrX = 0;
+            if (state.qrY < 0) state.qrY = 0;
+        }
+
+        // --- 3. RENDERING ---
+
+        function loop() {
+            render();
+            requestAnimationFrame(loop);
+        }
+
+        function render() {
+            ctx.imageSmoothingEnabled = false; 
+            
+            // If revealed, the canvas background is the Dark Color (as requested).
+            ctx.fillStyle = state.isRevealed ? state.darkColor : '#000'; 
+            ctx.fillRect(0, 0, state.width, state.height);
+            
+            if (!state.isRevealed) {
+                // Render Noise
+                const pSize = CONFIG.noisePatchSize * CONFIG.grainSize;
+                const shiftX = state.offsetX % pSize;
+                const shiftY = state.offsetY % pSize;
+                
+                for(let x = shiftX - pSize; x < state.width; x += pSize) {
+                    for(let y = shiftY - pSize; y < state.height; y += pSize) {
+                        ctx.drawImage(state.noiseCanvas, 
+                            0, 0, CONFIG.noisePatchSize, CONFIG.noisePatchSize, 
+                            x, y, pSize, pSize 
+                        );
+                    }
+                }
+            }
+
+            // B. Draw QR Code (always drawn over background/noise)
+            const count = qrModules.length;
+            const darkColor = state.darkColor;
+            const lightColor = state.lightColor;
+
+            for (let r = 0; r < count; r++) {
+                for (let c = 0; c < count; c++) {
+                    const isDark = qrModules[r][c];
+                    
+                    // Use chosen colors
+                    ctx.fillStyle = isDark ? darkColor : lightColor;
+
+                    ctx.fillRect(
+                        state.qrX + (c * CONFIG.grainSize), 
+                        state.qrY + (r * CONFIG.grainSize), 
+                        CONFIG.grainSize, 
+                        CONFIG.grainSize
+                    );
+                }
+            }
+        }
+
+        // --- 4. CONTROL HANDLING ---
+
+        function setupControls() {
+            aspectRatioSelect.addEventListener('change', (e) => {
+                state.currentRatio = e.target.value;
+                resize();
+            });
+
+            grainSizeSlider.addEventListener('input', (e) => {
+                const newSize = parseInt(e.target.value);
+                CONFIG.grainSize = newSize;
+                grainSizeValueSpan.textContent = newSize;
+                qrSizePx = qrModules.length * CONFIG.grainSize;
+                resize();
+                moveQR();
+            });
+
+            qrUrlInput.addEventListener('change', (e) => {
+                generateQRCode(e.target.value);
+            });
+
+            // Update colors and regenerate noise texture
+            darkColorInput.addEventListener('input', (e) => { 
+                state.darkColor = e.target.value; 
+                darkColorHex.textContent = e.target.value.toUpperCase(); 
+                generateNoiseTexture(); 
+            });
+            lightColorInput.addEventListener('input', (e) => { 
+                state.lightColor = e.target.value; 
+                lightColorHex.textContent = e.target.value.toUpperCase(); 
+                generateNoiseTexture(); 
+            });
+        }
+
+        window.toggleReveal = function() {
+            state.isRevealed = !state.isRevealed;
+            revealBtn.textContent = state.isRevealed ? 'CACHER LE BRUIT' : 'RÉVÉLER';
+            revealBtn.classList.toggle('bg-red-600');
+            revealBtn.classList.toggle('hover:bg-red-700');
+            revealBtn.classList.toggle('bg-green-600');
+            revealBtn.classList.toggle('hover:bg-green-700');
+        }
+
+        window.toggleControls = function() {
+            controls.classList.toggle('visible');
+        }
+
+        // --- 5. RESIZING & RATIO ---
+
+        function resize() {
+            const viewportW = window.innerWidth;
+            const viewportH = window.innerHeight;
+            
+            let targetW, targetH;
+            
+            if (state.currentRatio === 'full') {
+                targetW = viewportW;
+                targetH = viewportH;
+            } else {
+                const parts = state.currentRatio.split(':').map(Number);
+                const ratio = parts[0] / parts[1];
+                
+                // 40px margin
+                const maxW = viewportW - 40;
+                const maxH = viewportH - 40; 
+
+                if (maxW / maxH > ratio) {
+                    targetH = maxH;
+                    targetW = maxH * ratio;
+                } else {
+                    targetW = maxW;
+                    targetH = maxW / ratio;
+                }
+            }
+
+            // Assign DOM and internal dimensions
+            canvas.style.width = `${targetW}px`;
+            canvas.style.height = `${targetH}px`;
+            
+            state.width = targetW;
+            state.height = targetH;
+            canvas.width = targetW;
+            canvas.height = targetH;
+            
+            if (state.qrX > state.width - qrSizePx || state.qrY > state.height - qrSizePx) {
+                moveQR(); 
+            }
+        }
+
+        window.downloadSnapshot = function() {
+            const link = document.createElement('a');
+            link.download = `artefact_qr_${state.currentRatio.replace(':', 'x')}.png`;
+            link.href = canvas.toDataURL('image/png');
+            link.click();
+        }
+
+        // --- 6. INTERACTION HANDLING (DRAG / CLICK) ---
+
+        function setupInteraction() {
+            // Main listener on canvas container for drag
+            canvasContainer.addEventListener('mousedown', startDrag);
+            window.addEventListener('mousemove', drag);
+            window.addEventListener('mouseup', endDrag);
+            canvasContainer.addEventListener('touchstart', e => startDrag(e.touches[0]), { passive: false });
+            window.addEventListener('touchmove', e => {
+                e.preventDefault();
+                drag(e.touches[0]);
+            }, { passive: false });
+            window.addEventListener('touchend', endDrag);
+
+            // Listener to open menu on click/tap in the bottom area
+            window.addEventListener('click', handleMenuOpenClick);
+        }
+
+        function handleMenuOpenClick(e) {
+            // Do not open if click is inside controls or if controls are already open
+            if (e.target.closest('#controls') || controls.classList.contains('visible')) return; 
+
+            // Check if click is in the bottom area of the screen
+            const y = e.clientY;
+            const threshold = window.innerHeight * CONFIG.clickThreshold;
+
+            if (y > threshold) {
+                // Only open if it wasn't a drag motion
+                if (!state.hasMoved) {
+                    toggleControls();
+                }
+            }
+        }
+
+        function startDrag(e) {
+            if (e.target.closest('#controls')) return;
+
+            state.isDragging = true;
+            state.hasMoved = false;
+            state.lastMouse = { x: e.clientX, y: e.clientY };
+            document.body.classList.add('grabbing');
+        }
+
+        function drag(e) {
+            if (!state.isDragging) return;
+            
+            const dx = e.clientX - state.lastMouse.x;
+            const dy = e.clientY - state.lastMouse.y;
+            
+            if (Math.abs(dx) > 2 || Math.abs(dy) > 2) {
+                state.hasMoved = true;
+            }
+
+            state.offsetX += dx * CONFIG.dampingFactor;
+            state.offsetY += dy * CONFIG.dampingFactor;
+            
+            state.lastMouse = { x: e.clientX, y: e.clientY };
+        }
+
+        function endDrag() {
+            state.isDragging = false;
+            document.body.classList.remove('grabbing');
+        }
+
+        // Launch
+        window.onload = init;
+    </script>
+</body>
+</html>
